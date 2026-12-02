@@ -231,6 +231,8 @@ export default function Canteen({ isLoading, data, onOrdersChange }) {
             link.click();
             link.remove();
             URL.revokeObjectURL(url);
+        } catch (error) {
+            createNotification(<p>{error?.message ?? "Le menu n'a pas pu être téléchargé"}</p>);
         } finally {
             setDownloadingDocId(null);
         }

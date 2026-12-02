@@ -5,7 +5,7 @@ import {
     RouterProvider
 } from "react-router-dom";
 
-import { getISODate, sendToWebhook } from "./utils/utils";
+import { getISODate, sendToWebhook, assertFileBlob } from "./utils/utils";
 
 import "./App.css";
 
@@ -404,6 +404,10 @@ export default function App({ edpFetch }) {
                             this.install()
                         }
                     })
+                    .catch((error) => {
+                        this.state = "inactive";
+                        createNotification(<p>{error?.message || "Le fichier n'a pas pu être téléchargé"}</p>);
+                    })
             }
         }
 
@@ -419,6 +423,9 @@ export default function App({ edpFetch }) {
         }
 
         async install() {
+            if (!this.blob) {
+                return;
+            }
             const url = URL.createObjectURL(this.blob);
             const a = document.createElement('a');
 
@@ -2281,8 +2288,9 @@ export default function App({ edpFetch }) {
                 } else if (code === 49969) {
                     // guest: fixture locale
                     import("./data/messages.json").then((module) => {
+                        const fixtureData = module.default ?? module.data ?? module;
                         let oldSortedMessages = useUserData("sortedMessages").get() ?? [];
-                        oldSortedMessages.push(sortMessages(module.data, specialFolderType));
+                        oldSortedMessages.push(sortMessages(fixtureData, specialFolderType));
                         oldSortedMessages = oldSortedMessages.flat().filter((item, index, self) => self.findIndex((item2) => item2.id === item.id) === index);
                         if (specialFolderType === "sent") {
                             folderId = -1;
@@ -2292,7 +2300,7 @@ export default function App({ edpFetch }) {
                             folderId = -4;
                         }
                         changeUserData("sortedMessages", oldSortedMessages);
-                        changeUserData("messageFolders", sortMessageFolders(module.data, folderId));
+                        changeUserData("messageFolders", sortMessageFolders(fixtureData, folderId));
                     })
                 }
                 setTokenState((old) => (response?.token || old));
@@ -2351,7 +2359,8 @@ export default function App({ edpFetch }) {
                 } else if (code === 49969) {
                     // guest: fixture locale
                     import("./data/messages.json").then((module) => {
-                        const allMessages = (Object.values(module.data.messages ?? {})).flat();
+                        const fixtureData = module.default ?? module.data ?? module;
+                        const allMessages = (Object.values(fixtureData.messages ?? {})).flat();
                         const foundMessage = allMessages.find((message) => message.id === id);
                         if (foundMessage) {
                             sortMessageContent(foundMessage);
@@ -2531,20 +2540,25 @@ export default function App({ edpFetch }) {
 
     async function fetchFile(id, type, specialParams) {
         const { idDevoir } = specialParams
-        return await edpFetch(
-            `https://api.ecoledirecte.com/v3/telechargement.awp?verbe=get&fichierId=${id}&leTypeDeFichier=${type}${idDevoir ? `&idDevoir=${idDevoir}` : ""}`,
-            {
-                method: "POST",
-                headers: {
-                    "x-token": tokenState
+        try {
+            const blob = await edpFetch(
+                `https://api.ecoledirecte.com/v3/telechargement.awp?verbe=get&fichierId=${id}&leTypeDeFichier=${type}${idDevoir ? `&idDevoir=${idDevoir}` : ""}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "x-token": tokenState
+                    },
+                    cors: "no-cors",
+                    body: `data=${JSON.stringify({ forceDownload: 0 })}`,
+                    referrerPolicy: "no-referrer"
                 },
-                cors: "no-cors",
-                body: `data=${JSON.stringify({ forceDownload: 0 })}`,
-                referrerPolicy: "no-referrer"
-            },
-            "blob"
-        )
-            .catch(error => console.error('Erreur lors du téléchargement du fichier:', error))
+                "blob"
+            );
+            return await assertFileBlob(blob);
+        } catch (error) {
+            console.error('Erreur lors du téléchargement du fichier:', error);
+            throw error;
+        }
     }
 
     async function fetchAdministrativeDocuments(selectedYear, controller = (new AbortController())) {
@@ -3923,8 +3937,9 @@ export default function App({ edpFetch }) {
 
     async function downloadCloudFile(path, entity = null, controller = new AbortController()) {
         abortControllers.current.push(controller);
+        let blob = null;
         try {
-            const blob = await edpFetch(
+            blob = await edpFetch(
                 `https://api.ecoledirecte.com/v3/telechargement.awp?verbe=get&leTypeDeFichier=CLOUD&fichierId=${encodeURIComponent(path)}`,
                 {
                     method: "POST",
@@ -3937,13 +3952,13 @@ export default function App({ edpFetch }) {
                 },
                 "blob"
             );
-            return blob;
         } catch (error) {
             console.error(error);
             return null;
         } finally {
             abortControllers.current.splice(abortControllers.current.indexOf(controller), 1);
         }
+        return assertFileBlob(blob);
     }
 
     async function postHomeworkComment(idContenu, message = "", controller = new AbortController()) {

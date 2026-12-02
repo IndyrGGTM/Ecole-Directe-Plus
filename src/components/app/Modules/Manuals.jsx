@@ -71,6 +71,8 @@ export default function Manuals({ isLoading, manuals }) {
             link.click();
             link.remove();
             URL.revokeObjectURL(url);
+        } catch (error) {
+            createNotification(<p>{error?.message ?? "Le manuel n'a pas pu être téléchargé"}</p>);
         } finally {
             setDownloadingId(null);
         }

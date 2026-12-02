@@ -218,6 +218,8 @@ export function CloudBrowser({ entity = null, initialNodes, onRootNodesChange, r
             link.click();
             link.remove();
             URL.revokeObjectURL(url);
+        } catch (error) {
+            createNotification(<p>{error?.message || "Le fichier n'a pas pu être téléchargé"}</p>);
         } finally {
             setDownloadingId(null);
         }
